@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Unified Task Board</title>
+    <style>
+        :root {
+            --bg: #fafafa;
+            --card: #ffffff;
+            --text: #1e293b;
+            --accent: #0284c7;
+            --border: #e2e8f0;
+            --overdue: #ef4444;
+            --future: #0ea5e9;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            padding: 40px 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .board-wrapper {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            width: 100%;
+            max-width: 600px;
+            padding: 30px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.03);
+        }
+
+        header {
+            margin-bottom: 25px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        h1 { font-size: 1.5rem; font-weight: 700; }
+
+        .filter-select {
+            padding: 6px 12px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: #fff;
+            font-weight: 500;
+            outline: none;
+        }
+
+        .input-composite-box {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            background: #f8fafc;
+            padding: 16px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            margin-bottom: 25px;
+        }
+
+        .row { display: flex; gap: 10px; }
+        .row input, .row select { flex: 1; }
+
+        input[type="text"], input[type="datetime-local"], select {
+            padding: 10px 12px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-size: 0.95rem;
+            outline: none;
+            background: #fff;
+        }
+
+        input[type="text"]:focus { border-color: var(--accent); }
+
+        .submit-btn {
+            background: var(--text);
+            color: white;
+            border: none;
+            padding: 10px;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .submit-btn:hover { background: #334155; }
+
+        .task-stack {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .task-card {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 14px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: #fff;
+            transition: opacity 0.2s;
+        }
+
+        .task-card.done {
+            opacity: 0.6;
+        }
+
+        .task-card input[type="checkbox"] {
+            margin-top: 4px;
+            width: 18px;
+            height: 18px;
+            accent-color: var(--accent);
+            cursor: pointer;
+        }
+
+        .task-body {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .task-title {
+            font-weight: 500;
+            outline: none;
+        }
+
+        .task-card.done .task-title {
+            text-decoration: line-through;
+        }
+
+        .metadata-row {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .badge {
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 2px 6px;
+            border-radius: 4px;
+            text-transform: uppercase;
+        }
+
+        .badge.cat { background: #e2e8f0; color: #475569; }
+        .badge.urgent { background: #fee2e2; color: var(--overdue); }
+        .badge.future { background: #e0f2fe; color: var(--future); }
+
+        .action-trash {
+            background: none;
+            border: none;
+            cursor: pointer;
+            color: #94a3b8;
+            font-size: 1rem;
+        }
+
+        .action-trash:hover { color: var(--overdue); }
+    </style>
+</head>
+<body>
+
+    <div class="board-wrapper">
+        <header>
+            <h1>Task Board</h1>
+            <select id="boardFilter" class="filter-select">
+                <option value="All">All Lists</option>
+                <option value="Personal">Personal</option>
+                <option value="Work">Work</option>
+                <option value="Urgent">Urgent</option>
+            </select>
+        </header>
+
+        <form id="boardInputForm" class="input-composite-box">
+            <input type="text" id="todoTitle" placeholder="Task description..." required autocomplete="off">
+            <div class="row">
+                <input type="datetime-local" id="todoTime">
+                <select id="todoCategory">
+                    <option value="Personal">Personal</option>
+                    <option value="Work">Work</option>
+                    <option value="Urgent">Urgent</option>
+                </select>
+            </div>
+            <button type="submit" class="submit-btn">Save Task</button>
+        </form>
+
+        <div id="boardTaskStack" class="task-stack">
+            </div>
+    </div>
+
+    <script>
+        // In-memory array state representation
+        let items = [
+            { id: 1, text: "Respond to server migration tickets", category: "Work", done: false, datetime: "2026-06-25T14:00" },
+            { id: 2, text: "Pick up dry cleaning parcels", category: "Personal", done: true, datetime: "" }
+        ];
+
+        const boardTaskStack = document.getElementById("boardTaskStack");
+        const boardInputForm = document.getElementById("boardInputForm");
+        const boardFilter = document.getElementById("boardFilter");
+
+        function drawBoard() {
+            boardTaskStack.innerHTML = "";
+            const currentFilter = boardFilter.value;
+
+            // Filter computation run
+            const targetItems = items.filter(item => currentFilter === "All" || item.category === currentFilter);
+
+            if (targetItems.length === 0) {
+                boardTaskStack.innerHTML = `<p style="text-align:center; color:#94a3b8; padding: 20px 0;">No matching assignments found.</p>`;
+                return;
+            }
+
+            targetItems.forEach(item => {
+                const card = document.createElement("div");
+                card.className = `task-card ${item.done ? 'done' : ''}`;
+
+                // Calculate timeline urgency badge status parameters if deadline exists
+                let timeBadgeHtml = "";
+                if (item.datetime) {
+                    const parsedDeadline = new Date(item.datetime);
+                    const isOverdue = parsedDeadline < new Date() && !item.done;
+                    const readableTime = parsedDeadline.toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute:'2-digit'});
+                    
+                    timeBadgeHtml = `<span class="badge ${isOverdue ? 'urgent' : 'future'}">
+                        ${isOverdue ? 'Overdue' : 'Due'}: ${readableTime}
+                    </span>`;
+                }
+
+                card.innerHTML = `
+                    <input type="checkbox" ${item.done ? 'checked' : ''} class="check-trigger">
+                    <div class="task-body">
+                        <span class="task-title" contenteditable="true" spellcheck="false">${item.text}</span>
+                        <div class="metadata-row">
+                            <span class="badge cat">${item.category}</span>
+                            ${timeBadgeHtml}
+                        </div>
+                    </div>
+                    <button class="action-trash">🗑️</button>
+                `;
+
+                // Checkbox implementation logic
+                card.querySelector(".check-trigger").addEventListener("change", (e) => {
+                    item.done = e.target.checked;
+                    drawBoard();
+                });
+
+                // Content editable tracking updates
+                const titleNode = card.querySelector(".task-title");
+                titleNode.addEventListener("blur", () => {
+                    item.text = titleNode.textContent.trim() || "Untitled Task";
+                    drawBoard();
+                });
+                titleNode.addEventListener("keydown", (e) => { if(e.key === "Enter") { e.preventDefault(); titleNode.blur(); } });
+
+                // Delete mechanism logic mapping
+                card.querySelector(".action-trash").addEventListener("click", () => {
+                    items = items.filter(i => i.id !== item.id);
+                    drawBoard();
+                });
+
+                boardTaskStack.appendChild(card);
+            });
+        }
+
+        // Processing forms submissions logic
+        boardInputForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+            
+            const txt = document.getElementById("todoTitle").value.trim();
+            const dt = document.getElementById("todoTime").value;
+            const cat = document.getElementById("todoCategory").value;
+
+            items.push({
+                id: Date.now(),
+                text: txt,
+                category: cat,
+                done: false,
+                datetime: dt
+            });
+
+            boardInputForm.reset();
+            drawBoard();
+        });
+
+        // Re-draw context whenever user adjusts the target category drop-down selector
+        boardFilter.addEventListener("change", drawBoard);
+
+        // Core boot initialization sequence
+        drawBoard();
+    </script>
+</body>
+</html>
